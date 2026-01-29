@@ -4,14 +4,30 @@ from pydantic import BaseModel
 
 
 class StructureType(str, Enum):
+    # Bullish
     LONG_CALL = "long_call"
     CALL_DEBIT_SPREAD = "call_debit_spread"
     CALL_RATIO_BACKSPREAD = "call_ratio_backspread"
+    # Bearish
+    LONG_PUT = "long_put"
+    PUT_DEBIT_SPREAD = "put_debit_spread"
+    PUT_RATIO_BACKSPREAD = "put_ratio_backspread"
 
 
 class LegType(str, Enum):
     BUY_CALL = "buy_call"
     SELL_CALL = "sell_call"
+    BUY_PUT = "buy_put"
+    SELL_PUT = "sell_put"
+
+
+class LegPricing(BaseModel):
+    """Pricing breakdown for a leg."""
+    bid: float | None
+    ask: float | None
+    mid: float | None
+    last: float | None
+    source: str  # "market" or "model" (BS estimate)
 
 
 class TradeLeg(BaseModel):
@@ -20,7 +36,8 @@ class TradeLeg(BaseModel):
     strike: float
     expiration: date
     quantity: int  # positive = long, but leg_type clarifies direction
-    estimated_price: float | None  # mid price at time of plan
+    estimated_price: float | None  # mid price at time of plan (for backwards compat)
+    pricing: LegPricing | None = None  # detailed pricing breakdown
 
 
 class EntryRule(BaseModel):
@@ -65,6 +82,7 @@ class TradeConstructionConfig(BaseModel):
     min_open_interest: int = 100
     max_spread_pct: float = 0.10  # 10% max bid-ask spread
     backspread_min_move_pct: float = 0.20  # 20% min required move for backspread
+    max_structures: int = 1  # max number of trade structures to return (1 = best only)
 
 
 class TradePlan(BaseModel):
@@ -82,6 +100,7 @@ class TradePlan(BaseModel):
     total_cost_per_unit: float  # debit per unit
     breakevens: list[float]
     target_region: tuple[float, float]  # price range for profit target
+    exit_price: float | None = None  # price at which max profit is achieved (for spreads: short strike)
 
     # Risk/reward
     risk_reward: RiskRewardMetrics

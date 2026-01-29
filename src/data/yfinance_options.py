@@ -4,6 +4,69 @@ import yfinance as yf
 from pydantic import BaseModel
 
 
+class OHLCVBar(BaseModel):
+    """OHLCV bar for a single trading day."""
+    date: date
+    open: float
+    high: float
+    low: float
+    close: float
+    volume: int
+
+
+def get_spot_price(symbol: str) -> float:
+    """Fetch current spot price for a symbol from yfinance."""
+    ticker = yf.Ticker(symbol)
+    # Use fast_info for quick access to current price
+    try:
+        price = ticker.fast_info.last_price
+        if price and price > 0:
+            return float(price)
+    except Exception:
+        pass
+
+    # Fallback to history
+    hist = ticker.history(period="1d")
+    if hist.empty:
+        raise ValueError(f"No price data found for {symbol}")
+    return float(hist["Close"].iloc[-1])
+
+
+def get_ohlcv(symbol: str, lookback_days: int) -> list[OHLCVBar]:
+    """Fetch daily OHLCV data for a symbol from yfinance.
+
+    Args:
+        symbol: Stock ticker (e.g., "AAPL")
+        lookback_days: Number of trading days to fetch
+
+    Returns:
+        List of OHLCV bars, most recent last
+    """
+    ticker = yf.Ticker(symbol)
+
+    # Fetch with buffer for weekends/holidays
+    calendar_days = int(lookback_days * 1.5) + 10
+    hist = ticker.history(period=f"{calendar_days}d")
+
+    if hist.empty:
+        raise ValueError(f"No OHLCV data found for {symbol}")
+
+    bars = []
+    for idx, row in hist.iterrows():
+        bar_date = idx.date() if hasattr(idx, 'date') else idx
+        bars.append(OHLCVBar(
+            date=bar_date,
+            open=float(row["Open"]),
+            high=float(row["High"]),
+            low=float(row["Low"]),
+            close=float(row["Close"]),
+            volume=int(row["Volume"]),
+        ))
+
+    # Return most recent lookback_days
+    return bars[-lookback_days:]
+
+
 class OptionContract(BaseModel):
     symbol: str
     underlying: str

@@ -52,6 +52,20 @@ class SurfaceDelta(BaseModel):
     delta_call_skew_10pct: float | None  # change in skew at spot+10%
 
 
+class ContractPricing(BaseModel):
+    """Pricing data for a single option contract."""
+    strike: float
+    expiration: date
+    option_type: str  # "call" or "put"
+    bid: float | None
+    ask: float | None
+    mid: float | None  # (bid + ask) / 2
+    last: float | None
+    volume: int | None
+    open_interest: int | None
+    implied_vol: float | None
+
+
 class OptionsSurfaceState(BaseModel):
     """Component Cₐ output: descriptive representation of options surface."""
     symbol: str
@@ -72,3 +86,6 @@ class OptionsSurfaceState(BaseModel):
     strike_range: tuple[float, float]
     contracts_fetched: int
     contracts_after_filter: int
+
+    # Raw contract pricing for trade construction
+    contracts: list[ContractPricing] | None = None

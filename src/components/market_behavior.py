@@ -13,7 +13,7 @@ from src.models.market_behavior import (
     TrendChopMetrics,
     PathDiagnostics,
 )
-from src.data.eodhd import get_ohlcv, OHLCVBar
+from src.data.yfinance_options import get_ohlcv, OHLCVBar
 
 logger = logging.getLogger(__name__)
 

@@ -13,6 +13,7 @@ from src.models.options_surface import (
     LocalCurvature,
     LiquidityMetrics,
     SurfaceDelta,
+    ContractPricing,
 )
 from src.data.yfinance_options import get_options_chain, OptionContract
 
@@ -73,6 +74,9 @@ def compute_options_surface(
             implied_moves, call_skew, prior_snapshot, spot
         )
 
+    # Convert filtered contracts to ContractPricing
+    contract_pricing = _build_contract_pricing(filtered_contracts)
+
     result = OptionsSurfaceState(
         symbol=price_prior.symbol,
         spot_price=spot,
@@ -89,6 +93,7 @@ def compute_options_surface(
         strike_range=_get_strike_range(filtered_contracts),
         contracts_fetched=contracts_fetched,
         contracts_after_filter=contracts_after_filter,
+        contracts=contract_pricing,
     )
 
     # Save snapshot for future comparison
@@ -573,3 +578,26 @@ def _get_strike_range(contracts: list[OptionContract]) -> tuple[float, float]:
         return (0.0, 0.0)
     strikes = [c.strike for c in contracts]
     return (min(strikes), max(strikes))
+
+
+def _build_contract_pricing(contracts: list[OptionContract]) -> list[ContractPricing]:
+    """Convert OptionContracts to ContractPricing with mid price."""
+    result = []
+    for c in contracts:
+        mid = None
+        if c.bid is not None and c.ask is not None:
+            mid = (c.bid + c.ask) / 2
+
+        result.append(ContractPricing(
+            strike=c.strike,
+            expiration=c.expiration,
+            option_type=c.option_type,
+            bid=c.bid,
+            ask=c.ask,
+            mid=mid,
+            last=c.last,
+            volume=c.volume,
+            open_interest=c.open_interest,
+            implied_vol=c.implied_vol,
+        ))
+    return result

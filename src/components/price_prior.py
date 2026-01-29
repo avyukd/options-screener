@@ -2,7 +2,7 @@ import logging
 import math
 
 from src.models.price_prior import PricePrior, PricePriorInput
-from src.data.eodhd import get_spot_price
+from src.data.yfinance_options import get_spot_price
 
 logger = logging.getLogger(__name__)
 
@@ -16,6 +16,7 @@ def compute_price_prior(input: PricePriorInput) -> PricePrior:
     assert input.target_price > 0, "target_price must be positive"
 
     spot_price = get_spot_price(input.symbol)
+    logger.info(f"{input.symbol}: spot=${spot_price:.2f}, target=${input.target_price:.2f}")
 
     required_move_pct = (input.target_price - spot_price) / spot_price
 
