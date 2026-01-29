@@ -2,11 +2,13 @@ import logging
 import click
 
 from src.models.price_prior import PricePriorInput
+from src.models.trade_plan import AccountState
 from src.components.price_prior import compute_price_prior
 from src.components.market_behavior import compute_market_behavior
 from src.components.options_surface import compute_options_surface
 from src.components.misalignment import compute_misalignment
 from src.components.gating import compute_gating
+from src.components.trade_construction import construct_trade
 
 logging.basicConfig(
     level=logging.INFO,
@@ -304,6 +306,106 @@ def scan(symbol: str, target: float, horizon: int, sector_etf: str | None):
     for reason in candidate.reasons:
         icon = {"positive": "+", "negative": "-", "neutral": "○"}.get(reason.assessment, "?")
         click.echo(f"  [{icon}] {reason.factor}: {reason.description}")
+
+    click.echo(f"{'='*70}\n")
+
+
+@main.command()
+@click.argument("symbol")
+@click.option("--target", "-t", required=True, type=float, help="Target price")
+@click.option("--horizon", "-h", required=True, type=int, help="Days to target")
+@click.option("--sector-etf", "-s", type=str, default=None, help="Sector ETF (default: SPY)")
+@click.option("--account-value", "-a", type=float, default=None, help="Account value in dollars (optional)")
+@click.option("--max-risk", "-r", default=0.02, type=float, help="Max risk per trade as decimal (default: 0.02)")
+def trade_plan(
+    symbol: str,
+    target: float,
+    horizon: int,
+    sector_etf: str | None,
+    account_value: float | None,
+    max_risk: float,
+):
+    """Construct trade plan (A → B → Cₐ → C_b → D → E)."""
+    input = PricePriorInput(
+        symbol=symbol.upper(),
+        target_price=target,
+        horizon_days=horizon,
+        sector_etf=sector_etf,
+    )
+
+    account = None
+    if account_value:
+        account = AccountState(
+            account_value=account_value,
+            max_risk_per_trade=max_risk,
+        )
+
+    click.echo(f"\nRunning full pipeline + trade construction for {symbol.upper()}...")
+
+    prior = compute_price_prior(input)
+    behavior = compute_market_behavior(prior)
+    surface = compute_options_surface(prior)
+    misalign = compute_misalignment(prior, behavior, surface)
+    candidate = compute_gating(prior, behavior, misalign)
+
+    if candidate.readiness_flag.value != "READY":
+        click.echo(f"\n⚠️  Candidate is {candidate.readiness_flag.value}, not READY")
+        click.echo(f"   {candidate.summary}")
+        click.echo(f"   Trade construction requires READY status.\n")
+        return
+
+    plan = construct_trade(candidate, prior, surface, misalign, account)
+
+    click.echo(f"\n{'='*70}")
+    click.echo(f"Trade Plan: {plan.symbol}")
+    click.echo(f"{'='*70}")
+
+    click.echo(f"\n--- Structure ---")
+    click.echo(f"  Type: {plan.structure_type.value}")
+    click.echo(f"  Rationale: {plan.structure_rationale}")
+
+    click.echo(f"\n--- Legs ---")
+    for leg in plan.legs:
+        action = "BUY" if leg.leg_type.value == "buy_call" else "SELL"
+        price_str = f"@ ${leg.estimated_price:.2f}" if leg.estimated_price else ""
+        click.echo(f"  {action} {leg.quantity}x {leg.strike:.0f}C {leg.expiration} {price_str}")
+
+    click.echo(f"\n--- Risk/Reward ---")
+    rr = plan.risk_reward
+    click.echo(f"  Max Loss/Unit:   ${plan.max_loss_per_unit:,.2f}")
+    click.echo(f"  Max Profit/Unit: ${rr.max_profit:,.2f}")
+    click.echo(f"  Cost/Unit:       ${plan.total_cost_per_unit:,.2f}")
+    click.echo(f"  Max Profit %:    {rr.max_profit_pct:.1%}")
+    click.echo(f"  Reward/Risk:     {rr.reward_risk_ratio:.2f}x")
+    click.echo(f"  ROIC at Target:  {rr.roic_at_target:.1%}")
+
+    click.echo(f"\n--- Probabilities (IV-implied) ---")
+    click.echo(f"  P(ITM):          {rr.prob_itm:.1%}")
+    click.echo(f"  P(Profit):       {rr.prob_profit:.1%}")
+    click.echo(f"  P(Target):       {rr.prob_target:.1%}")
+
+    if plan.quantity is not None:
+        click.echo(f"\n--- Position Sizing ---")
+        click.echo(f"  Quantity:    {plan.quantity} unit(s)")
+        click.echo(f"  Total Cost:  ${plan.total_cost:,.2f}")
+        click.echo(f"  Max Loss:    ${plan.max_loss:,.2f} ({plan.risk_pct:.2%} of account)")
+
+    click.echo(f"\n--- Targets ---")
+    be_str = ", ".join([f"${b:.2f}" for b in plan.breakevens])
+    click.echo(f"  Breakeven(s): {be_str}")
+    click.echo(f"  Target Region: ${plan.target_region[0]:.2f} - ${plan.target_region[1]:.2f}")
+
+    click.echo(f"\n--- Entry Rules ---")
+    for rule in plan.entry_rules:
+        click.echo(f"  • {rule.description}")
+
+    click.echo(f"\n--- Exit Rules ---")
+    for rule in plan.exit_rules:
+        click.echo(f"  [{rule.target_type}] {rule.description}")
+
+    click.echo(f"\n--- Invalidation ---")
+    for rule in plan.invalidation_rules:
+        click.echo(f"  ✗ {rule.description}")
 
     click.echo(f"{'='*70}\n")
 
