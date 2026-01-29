@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+*.egg
+dist/
+build/
+
+# Environment
+.env
+.venv/
+venv/
+
+# Data
+data/snapshots/
+
+# IDE
+.idea/
+.vscode/
+*.swp
